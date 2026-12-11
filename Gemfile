@@ -10,5 +10,6 @@ group :development do
   gem 'redcarpet'
   gem 'rspec'
   gem 'rubocop'
+  gem 'webmock'
   gem 'yard'
 end

@@ -2,110 +2,150 @@
 
 require 'spec_helper'
 
-# rubocop:disable Metrics/BlockLength
 RSpec.describe FlightRadar do
-  it 'gets airlines' do
-    result = FlightRadar.airlines
-    expect(result.count).to be >= 100
+  core = FlightRadar::Core
+
+  def answer(url, body, query: nil, status: 200)
+    stub = stub_request(:get, url)
+    stub = stub.with(query:) if query
+    stub.to_return(status:, body: body.is_a?(String) ? body : JSON.generate(body),
+                   headers: { 'content-type' => 'application/json' })
   end
 
-  it 'gets airports' do
-    airports = FlightRadar.airports
-    expect(airports.count).to be > 4000
+  it 'lists airlines' do
+    answer(core::AIRLINES_DATA_URL, { version: 1, rows: [{ Name: 'LOT', Code: 'LO', ICAO: 'LOT' }] })
+
+    expect(FlightRadar.airlines).to eq([{ 'Name' => 'LOT', 'Code' => 'LO', 'ICAO' => 'LOT' }])
   end
 
-  it 'gets airport' do
-    airports = %w[ATL LAX DXB DFW]
-    count = 0
-    airports.each do |airport|
-      count += 1 if FlightRadar.airport(airport) != {}
+  it 'lists airports' do
+    answer(core::AIRPORTS_DATA_URL, { rows: [{ name: 'Warsaw Chopin', iata: 'WAW' }] })
+
+    expect(FlightRadar.airports).to eq([{ 'name' => 'Warsaw Chopin', 'iata' => 'WAW' }])
+  end
+
+  it 'reads the traffic statistics of an airport' do
+    answer(core::AIRPORT_DATA_URL, { details: { name: 'Warsaw Chopin' } }, query: { airport: 'WAW' })
+
+    expect(FlightRadar.airport('WAW')).to eq('details' => { 'name' => 'Warsaw Chopin' })
+  end
+
+  it 'reads the zones and turns one into bounds' do
+    europe = { 'tl_y' => 72.57, 'tl_x' => -16.96, 'br_y' => 33.57, 'br_x' => 53.05 }
+    answer(core::ZONES_DATA_URL, { version: 4, europe: })
+
+    expect(FlightRadar.zones).to eq('europe' => europe)
+    expect(FlightRadar.bounds(europe)).to eq('72.57,33.57,-16.96,53.05')
+  end
+
+  describe '.flights' do
+    let(:feed) do
+      { full_count: 17_056, version: 4, stats: {},
+        '42ecfade' => ['4D235C', 35.70, 17.48, 101, 37_000, 453, '2041', 'F-LMML1', 'B738', '9H-QAA',
+                       1_796_950_857, 'MLA', 'WAW', 'FR1234', 0, -640, 'RYR1234', 0, 'RYR'] }
     end
-    expect(count).to be >= 3
-  end
 
-  it 'gets zones' do
-    result = FlightRadar.zones
-    check = %w[europe northamerica southamerica oceania asia africa atlantic maldives northatlantic].all? do |s|
-      result.key? s
+    it 'turns the feed into flights, without the feed\'s own counters' do
+      answer(core::REAL_TIME_FLIGHT_TRACKER_DATA_URL, feed, query: hash_including({}))
+
+      flights = FlightRadar.flights
+
+      expect(flights.map(&:id)).to eq(['42ecfade'])
+      expect(flights.first).to have_attributes(registration: '9H-QAA', altitude: 37_000)
     end
-    expect(check).to be_truthy
-  end
 
-  it 'gets flights' do
-    result = FlightRadar.flights
-    expect(result.count).to be >= 100
-  end
+    it 'sends the defaults, the filters and the bounds encoded once' do
+      request = answer(core::REAL_TIME_FLIGHT_TRACKER_DATA_URL, feed,
+                       query: hash_including('airline' => 'RYR', 'bounds' => '72.57,33.57,-16.96,53.05',
+                                             'limit' => '10', 'adsb' => '1'))
 
-  it 'gets flight details' do
-    flight = FlightRadar.flights
-    flight = flight.sample
-    flight_details = FlightRadar.flight_details(flight.id)
-    expect(flight_details['identification']['id']).to be == flight.id
-  end
+      FlightRadar.flights(airline: 'RYR', bounds: '72.57,33.57,-16.96,53.05', limit: '10')
 
-  it 'gets flights by airline' do
-    airlines = %w[SWA GLO AZU UAL THY]
-    count = 0
-    airlines.each do |airline|
-      count += 1 if FlightRadar.flights(airline:)
+      expect(request).to have_been_requested
+      expect(FlightRadar.config[:limit]).to eq('5000')
     end
-    expect(count).to be >= 3
   end
 
-  it 'gets flights by bounds' do
-    zone = FlightRadar.zones['europe']
-    bounds = FlightRadar.bounds(zone)
-    result = FlightRadar.flights(bounds:)
-    expect(result.count).to be >= 30
+  it 'reads the details of a flight' do
+    answer(core::FLIGHT_DATA_URL, { identification: { id: '42ecfade' } }, query: { flight: '42ecfade' })
+
+    expect(FlightRadar.flight_details('42ecfade')).to eq('identification' => { 'id' => '42ecfade' })
   end
 
-  it 'gets airline logo' do
-    airline = [%w[WN SWA], %w[G3 GLO], %w[AD AZU], %w[AA AAL], %w[TK THY]].sample
-    logo = FlightRadar.airline_logo(airline[0], airline[1])
-    expect(logo).to be_an(Array)
-    expect(logo.length).to be >= 1
-    expect(logo.first).to match(%r{^https://})
+  it 'searches, encoding the query' do
+    request = answer(core::SEARCH_DATA_URL, { results: [] }, query: { query: 'LOT & co', limit: '10' })
+
+    expect(FlightRadar.search('LOT & co', 10)).to eq('results' => [])
+    expect(request).to have_been_requested
   end
 
-  it 'gets country flag' do
-    country = 'United States'
-    flag_url = FlightRadar.country_flag(country)
-    expect(flag_url).to eq 'https://www.flightradar24.com/static/images/data/flags-small/united-states.gif'
+  it 'reads the most tracked flights' do
+    answer(core::MOST_TRACKED_URL, { data: [{ flight_id: '42ecfade' }] })
+
+    expect(FlightRadar.most_tracked).to eq('data' => [{ 'flight_id' => '42ecfade' }])
   end
 
-  it 'searches for flights, airports, and airlines' do
-    result = FlightRadar.search('LOT', 10)
-    expect(result).to be_a(Hash)
-    expect(result.key?('results')).to be_truthy
-    expect(result['results']).to be_an(Array)
-    expect(result['results'].length).to be >= 1
+  it 'answers the logos that exist' do
+    first = "#{core::AIRLINE_LOGO_URL}LO_LOT.png"
+    answer(first, '')
+    answer("#{core::ALTERNATIVE_AIRLINE_LOGO_URL}LOT_logo0.png", '', status: 404)
+
+    expect(FlightRadar.airline_logo('LO', 'LOT')).to eq([first])
   end
 
-  it 'gets most tracked flights' do
-    result = FlightRadar.most_tracked
-    expect(result).to be_a(Hash)
-    expect(result.key?('data')).to be_truthy
-    expect(result['data']).to be_an(Array)
-    expect(result['data'].length).to be >= 1
+  it 'builds the address of a country flag' do
+    expect(FlightRadar.country_flag('United States'))
+      .to eq('https://www.flightradar24.com/static/images/data/flags-small/united-states.gif')
   end
 
-  it 'gets flight playback data' do
-    flights = FlightRadar.flights
-    flight = flights.sample
-    result = FlightRadar.flight_playback(flight.id)
-    expect(result).to be_a(Hash)
+  describe 'when Flightradar24 does not answer with data' do
+    it 'names the status of a refusal' do
+      answer(core::AIRLINES_DATA_URL, '<html>Just a moment...</html>', status: 403)
+
+      expect { FlightRadar.airlines }.to raise_error(FlightRadar::Error, /answered 403/)
+    end
+
+    it 'says so when the answer is not JSON' do
+      stub_request(:get, core::AIRLINES_DATA_URL).to_return(body: '<html></html>',
+                                                            headers: { 'content-type' => 'text/html' })
+
+      expect { FlightRadar.airlines }.to raise_error(FlightRadar::Error, /JSON/)
+    end
+
+    it 'says so when the service cannot be reached' do
+      stub_request(:get, core::AIRLINES_DATA_URL).to_timeout
+
+      expect { FlightRadar.airlines }.to raise_error(FlightRadar::Error, /could not be reached/)
+    end
   end
 
-  it 'searches for aircraft by registration' do
-    result = FlightRadar.aircraft('N')
-    expect(result).to be_a(Hash)
-    expect(result.key?('results')).to be_truthy
-  end
+  # LIVE=1 bundle exec rspec: asks the real service, so it fails when Flightradar24 changes or is away.
+  describe 'against Flightradar24', :live do
+    it 'lists airlines' do
+      expect(FlightRadar.airlines.count).to be >= 100
+    end
 
-  it 'searches for airline fleet' do
-    result = FlightRadar.airline_fleet('AA')
-    expect(result).to be_a(Hash)
-    expect(result.key?('results')).to be_truthy
+    it 'reads the zones' do
+      expect(FlightRadar.zones).to include('europe', 'northamerica', 'asia', 'africa')
+    end
+
+    it 'lists flights within bounds and reads the details of one' do
+      flights = FlightRadar.flights(bounds: FlightRadar.bounds(FlightRadar.zones['europe']))
+
+      expect(flights.count).to be >= 30
+      expect(FlightRadar.flight_details(flights.first.id).dig('identification', 'id')).to eq(flights.first.id)
+    end
+
+    it 'reads the traffic statistics of an airport' do
+      expect(FlightRadar.airport('LAX')).not_to be_empty
+    end
+
+    it 'reads the most tracked flights' do
+      expect(FlightRadar.most_tracked['data']).not_to be_empty
+    end
+
+    it 'finds the logo of an airline' do
+      expect(FlightRadar.airline_logo('TK', 'THY').first).to match(%r{^https://})
+    end
   end
 end
-# rubocop:enable Metrics/BlockLength

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'flight_radar'
+require 'webmock/rspec'
 
 RSpec.configure do |config|
   # Enable flags like --only-failures and --next-failure
@@ -11,5 +12,15 @@ RSpec.configure do |config|
 
   config.expect_with :rspec do |c|
     c.syntax = :expect
+  end
+
+  # The specs answer for Flightradar24 themselves. Those tagged :live ask the real service
+  # and run only on request: LIVE=1 bundle exec rspec
+  config.filter_run_excluding :live unless ENV['LIVE']
+  config.around(:each, :live) do |example|
+    WebMock.allow_net_connect!
+    example.run
+  ensure
+    WebMock.disable_net_connect!
   end
 end

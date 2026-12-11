@@ -5,11 +5,14 @@ require_relative 'flight_radar/core'
 require_relative 'flight_radar/request'
 require_relative 'flight_radar/flight'
 
-# FlightRadar module for sending requests to FlightRadar24 API
+# Reads flight, airport and airline data from Flightradar24.
+#
+# Every method that asks Flightradar24 raises {FlightRadar::Error} when the service
+# cannot be reached or does not answer with data.
 module FlightRadar
   module_function
 
-  # Default configuration parameters for FlightRadar requests.
+  # The parameters sent with every {flights} request.
   @config = {
     faa: '1',
     satellite: '1',
@@ -26,30 +29,32 @@ module FlightRadar
     limit: '5000'
   }
 
+  # The parameters sent with every {flights} request. Change it to change the defaults:
+  #
+  #   FlightRadar.config[:gnd] = '0'   # leave out aircraft on the ground
+  #
+  # @return [Hash]
+  def config
+    FlightRadar.instance_variable_get(:@config)
+  end
+
   # Retrieves a list of airlines.
   #
   # @return [Array] An array containing information about airlines.
   def airlines
-    request = Request.new(Core::AIRLINES_DATA_URL, Core::JSON_HEADERS)
-    request.content['rows']
+    Request.new(Core::AIRLINES_DATA_URL).content['rows']
   end
 
   # Retrieves airline logos based on IATA and ICAO codes.
   #
   # @param iata [String] The IATA code of the airline.
   # @param icao [String] The ICAO code of the airline.
-  # @return [Array] An array containing URLs of airline logos.
+  # @return [Array<String>] The URLs of the logos that exist.
   def airline_logo(iata, icao)
     first_logo_url = "#{Core::AIRLINE_LOGO_URL}#{iata}_#{icao}.png"
     second_logo_url = "#{Core::ALTERNATIVE_AIRLINE_LOGO_URL}#{icao}_logo0.png"
 
-    # Check the availability of logos and return URLs.
-    result = []
-    first_request = Request.new(first_logo_url, Core::IMAGE_HEADERS)
-    second_request = Request.new(second_logo_url, Core::IMAGE_HEADERS)
-    result << first_logo_url if first_request.success?
-    result << second_logo_url if second_request.success?
-    result
+    [first_logo_url, second_logo_url].select { |url| Request.new(url).success? }
   end
 
   # Retrieves traffic statistics for a specific airport.
@@ -57,17 +62,14 @@ module FlightRadar
   # @param code [String] The code of the airport.
   # @return [Hash] A hash containing traffic statistics for the specified airport.
   def airport(code)
-    url = "#{Core::DATA_LIVE_BASE_URL}/airports/traffic-stats/?airport=#{code}"
-    request = Request.new(url, Core::JSON_HEADERS)
-    request.content
+    Request.new(Core::AIRPORT_DATA_URL, airport: code).content
   end
 
   # Retrieves a list of airports.
   #
   # @return [Array] An array containing information about airports.
   def airports
-    request = Request.new(Core::AIRPORTS_DATA_URL, Core::JSON_HEADERS)
-    request.content['rows']
+    Request.new(Core::AIRPORTS_DATA_URL).content['rows']
   end
 
   # Converts zone information into bounds string.
@@ -91,33 +93,25 @@ module FlightRadar
   # @param flight_id [String] The ID of the flight.
   # @return [Hash] A hash containing detailed information about the specified flight.
   def flight_details(flight_id)
-    HTTParty.get("https://data-live.flightradar24.com/clickhandler/?flight=#{flight_id}").parsed_response
+    Request.new(Core::FLIGHT_DATA_URL, flight: flight_id).content
   end
 
   # Retrieves a list of flights based on specified parameters.
   #
-  # @param params [Hash] (optional) Parameters for filtering flights.
+  # @param params [Hash] (optional) Parameters for filtering flights, such as +airline:+ (ICAO code)
+  #   and +bounds:+ (see {bounds}); any key of {config} can be overridden for one call.
   # @return [Array] An array containing Flight objects.
   def flights(params = {})
-    request_params = @config.dup
-    request_params[:airline] = params[:airline] if params[:airline]
-    request_params[:bounds] = params[:bounds]&.gsub(',', '%2C')
+    response = Request.new(Core::REAL_TIME_FLIGHT_TRACKER_DATA_URL, config.merge(params.compact)).content
 
-    response = Request.new(Core::REAL_TIME_FLIGHT_TRACKER_DATA_URL, Core::JSON_HEADERS, request_params).content
-
-    %w[full_count version stats].each { |k| response.delete(k) }
-
-    response.map { |flight_id, flight_details| Flight.new(flight_id, flight_details) }
+    response.except('full_count', 'version', 'stats').map { |flight_id, info| Flight.new(flight_id, info) }
   end
 
   # Retrieves information about flight tracking zones.
   #
   # @return [Hash] A hash containing information about flight tracking zones.
   def zones
-    request = Request.new(Core::ZONES_DATA_URL, Core::JSON_HEADERS)
-    content = request.content
-    content.delete('version')
-    content
+    Request.new(Core::ZONES_DATA_URL).content.except('version')
   end
 
   # Searches for flights, airports, and airlines.
@@ -126,40 +120,13 @@ module FlightRadar
   # @param limit [Integer] (optional) Maximum number of results to return (default: 50).
   # @return [Hash] A hash containing search results grouped by type.
   def search(query, limit = 50)
-    url = "#{Core::SEARCH_DATA_URL}?query=#{query}&limit=#{limit}"
-    request = Request.new(url, Core::JSON_HEADERS)
-    request.content
+    Request.new(Core::SEARCH_DATA_URL, query:, limit:).content
   end
 
   # Retrieves a list of the most tracked flights.
   #
   # @return [Hash] A hash containing information about the most tracked flights.
   def most_tracked
-    request = Request.new(Core::MOST_TRACKED_URL, Core::JSON_HEADERS)
-    request.content
-  end
-
-  # Retrieves playback data for a specific flight (alias for flight_details with version parameter).
-  #
-  # @param flight_id [String] The ID of the flight.
-  # @return [Hash] A hash containing detailed playback information including flight path.
-  def flight_playback(flight_id)
-    flight_details(flight_id)
-  end
-
-  # Retrieves information about a specific aircraft by registration number.
-  #
-  # @param registration [String] The aircraft registration number (e.g., "N12345").
-  # @return [Hash] A hash containing search results for the aircraft.
-  def aircraft(registration)
-    search(registration)
-  end
-
-  # Retrieves fleet information for a specific airline.
-  #
-  # @param airline_code [String] The airline code (IATA or ICAO).
-  # @return [Hash] A hash containing information about the airline's fleet.
-  def airline_fleet(airline_code)
-    search(airline_code)
+    Request.new(Core::MOST_TRACKED_URL).content
   end
 end

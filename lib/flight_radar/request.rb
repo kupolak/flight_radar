@@ -2,79 +2,54 @@
 
 require 'httparty'
 
-# The `Request` class handles making HTTP requests using the HTTParty gem.
-class Request
-  # Initializes a new instance of the `Request` class.
+module FlightRadar
+  # Raised when Flightradar24 cannot be reached or does not answer with the data asked for.
+  class Error < StandardError; end
+
+  # One GET request to Flightradar24.
   #
-  # @param url [String] The URL for the HTTP request.
-  # @param headers [Hash] (optional) The headers to include in the HTTP request.
-  # @param params [Hash] (optional) The parameters to include in the HTTP request.
-  def initialize(url, headers = {}, params = {})
-    @url = url
-    @params = params
-    @headers = headers
-    @lang = 'en'
+  # No browser headers are sent: Flightradar24 turns requests that imitate a browser away
+  # and answers plain ones.
+  class Request
+    # Seconds to wait for a connection and for the answer.
+    TIMEOUT = 15
 
-    @response = send_request(url, headers, params)
-  end
+    # @param url [String] The URL without a query string.
+    # @param params [Hash] The query parameters; they are URL-encoded here.
+    # @raise [FlightRadar::Error] when the server cannot be reached.
+    def initialize(url, params = {})
+      @url = url
+      @response = HTTParty.get(url, query: params.empty? ? nil : params, timeout: TIMEOUT)
+    rescue HTTParty::Error, SocketError, Timeout::Error, SystemCallError, OpenSSL::SSL::SSLError => e
+      raise Error, "Flightradar24 could not be reached (#{@url}): #{e.message}"
+    end
 
-  # Returns the parsed content of the HTTP response.
-  #
-  # @return [Hash] The parsed content of the HTTP response.
-  def content
-    @response.parsed_response
-  end
+    # @return [Hash, Array] The parsed JSON of the answer.
+    # @raise [FlightRadar::Error] when the answer is an error or is not JSON.
+    def content
+      raise Error, "Flightradar24 answered #{status_code} (#{@url})" unless success?
 
-  # Returns the content type of the HTTP response.
-  #
-  # @return [String] The content type of the HTTP response.
-  def content_type
-    @response.content_type
-  end
+      parsed = @response.parsed_response
+      return parsed if parsed.is_a?(Hash) || parsed.is_a?(Array)
 
-  # Returns the status code of the HTTP response.
-  #
-  # @return [Integer] The status code of the HTTP response.
-  def status_code
-    @response.code
-  end
+      raise Error, "Flightradar24 did not answer with JSON (#{@url})"
+    rescue JSON::ParserError
+      raise Error, "Flightradar24 did not answer with JSON (#{@url})"
+    end
 
-  # Checks if the HTTP response code indicates success.
-  #
-  # @return [Boolean] Returns true if the response code is within the range 200 to 299 (inclusive), indicating success.
-  def success?
-    (200..299).include?(@response.code)
-  end
+    # @return [String] The content type of the answer.
+    def content_type
+      @response.content_type
+    end
 
-  private
+    # @return [Integer] The HTTP status of the answer.
+    def status_code
+      @response.code
+    end
 
-  # Sends an HTTP GET request using the specified URL, headers, and parameters.
-  #
-  # @param url [String] The URL for the HTTP request.
-  # @param headers [Hash] The headers to include in the HTTP request.
-  # @param params [Hash] The parameters to include in the HTTP request.
-  # @return [HTTParty::Response] The HTTParty response object.
-  def send_request(url, headers, params)
-    full_url = build_full_url(url, params)
-    HTTParty.get(full_url, headers)
-  end
-
-  # Builds the full URL by appending parameters to the base URL.
-  #
-  # @param url [String] The base URL.
-  # @param params [Hash] The parameters to include in the URL.
-  # @return [String] The full URL for the HTTP request.
-  def build_full_url(url, params)
-    return url unless params
-
-    "#{url}?#{params_to_string(params)}"
-  end
-
-  # Converts parameters to a query string.
-  #
-  # @param params [Hash] The parameters to convert.
-  # @return [String] The query string representation of the parameters.
-  def params_to_string(params)
-    HTTParty::HashConversions.to_params(params)
+    # @return [Boolean] Whether the status is in the 200s.
+    def success?
+      (200..299).cover?(status_code)
+    end
   end
 end
