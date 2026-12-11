@@ -1,5 +1,28 @@
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
+### Changed (breaking)
+- `Core`, `Request` and `Flight` are now `FlightRadar::Core`, `FlightRadar::Request` and `FlightRadar::Flight`; they no longer take those names from the application
+- `Flight` values are numbers (`altitude`, `ground_speed`, `heading`, `vertical_speed`, `latitude`, `longitude`, `time`) and `nil` where unknown, instead of strings with units and `"N/A"`; `on_ground` is now `on_ground?`
+- Removed `flight_playback`, `aircraft` and `airline_fleet`: they were aliases of `flight_details` and `search` and returned nothing of their own
+- `Request.new` takes the URL and the query parameters; the unused headers argument and the `HEADERS` constants are gone
+
+### Added
+- `FlightRadar::Error`, raised when Flightradar24 cannot be reached, refuses a request or does not answer with JSON
+- A 15-second timeout on every request
+- `FlightRadar.config`, the default parameters of `flights`; `flights` passes any parameter on
+- Specs that run without the network (WebMock); `LIVE=1` runs those that ask Flightradar24
+- CI runs on Ruby 3.2, 3.3, 3.4 and 4.0
+
+### Fixed
+- `flights(bounds:)` encoded the commas twice, so the bounds were not applied
+- `search` did not URL-encode the query
+- `flight_details` bypassed `Request`
+
+### Known
+- Flightradar24 no longer serves the address `airports` reads (404), and refuses the parameters of `search` (400); both raise `FlightRadar::Error` until new addresses are found
+
 ## [0.3.0] - 2025-11-25
 
 ### Added

@@ -12,15 +12,13 @@
     - [Zones](#zones)
     - [Flights](#flights)
     - [Flight Details](#flight-details)
-    - [Flight Playback](#flight-playback)
     - [Flights by Airline](#flights-by-airline)
     - [Flights by Bounds](#flights-by-bounds)
     - [Search](#search)
     - [Most Tracked Flights](#most-tracked-flights)
-    - [Aircraft Information](#aircraft-information)
-    - [Airline Fleet](#airline-fleet)
     - [Airline Logo](#airline-logo)
     - [Country Flag](#country-flag)
+    - [Errors](#errors)
 - [Documentation](#documentation)
 - [Development](#development)
 - [Contributing](#contributing)
@@ -152,26 +150,39 @@ FlightRadar.zones
 ### Flights
 
 ```ruby
-FlightRadar.flights
+flights = FlightRadar.flights
 ```
 
-**Sample response:**
+Returns `FlightRadar::Flight` objects. Their values are numbers, and `nil` where Flightradar24 does not know:
 
 ```ruby
-[
-  "<(GRND) - Altitude: 0 - Ground Speed: 146 - Heading: 146>",
-  "<(DRON) TEST4A - Altitude: 374 - Ground Speed: 1 - Heading: 1>",
-  "<(GLID) STM32 - Altitude: 2290 - Ground Speed: 1 - Heading: 1>",
-  "<() - Altitude: 508 - Ground Speed: 7 - Heading: 7>",
-  "<(B763) N142FE - Altitude: 0 - Ground Speed: 0 - Heading: 0>",
-  "<(GRND) - Altitude: 0 - Ground Speed: 278 - Heading: 278>",
-  "<(GLID) OM-2709 - Altitude: 1236 - Ground Speed: 1 - Heading: 1>",
-  "<(B763) N196FE - Altitude: 0 - Ground Speed: 0 - Heading: 0>",
-  "<(B77L) N869FD - Altitude: 0 - Ground Speed: 0 - Heading: 0>",
-  "<(B763) N111FE - Altitude: 0 - Ground Speed: 0 - Heading: 0>",
-  "<(B763) N193FE - Altitude: 0 - Ground Speed: 0 - Heading: 0>",
-# ...
-]
+flight = flights.first
+flight.id             # => "42ecfade"
+flight.registration   # => "9H-QAA"
+flight.aircraft_code  # => "B738"
+flight.number         # => "FR1234"
+flight.callsign       # => "RYR1234"
+flight.latitude       # => 35.7
+flight.longitude      # => 17.48
+flight.altitude       # => 37000 (feet)
+flight.flight_level   # => "FL370"
+flight.ground_speed   # => 453 (knots)
+flight.heading        # => 101 (degrees)
+flight.vertical_speed # => -640 (feet per minute)
+flight.on_ground?     # => false
+flight.to_s           # => "<(B738) 9H-QAA - Altitude: 37000 - Ground Speed: 453 - Heading: 87>"
+
+flights.reject(&:on_ground?).max_by(&:altitude)
+```
+
+Also: `icao_24bit`, `squawk`, `time` (Unix time), `origin_airport_iata`, `destination_airport_iata`,
+`airline_iata`, `airline_icao`.
+
+Every request sends the parameters in `FlightRadar.config`. Change one for a single call or for all:
+
+```ruby
+FlightRadar.flights(limit: "100")
+FlightRadar.config[:gnd] = "0" # leave out aircraft on the ground
 ```
 
 ### Flight Details
@@ -218,17 +229,6 @@ FlightRadar.flight_details(flight_id)
 }
 ```
 
-### Flight Playback
-
-Get playback data for a specific flight (includes full flight path history).
-
-```ruby
-flight_id = FlightRadar.flights.sample.id
-FlightRadar.flight_playback(flight_id)
-```
-
-**Note:** This is an alias for `flight_details` and returns the same data structure.
-
 ### Flights by airline
 
 ```ruby
@@ -236,17 +236,17 @@ airline = "LOT"
 FlightRadar.flights(airline: airline)
 ```
 
-**Sample response:**
+**Sample response** (each flight printed with `to_s`):
 
 ```ruby
 [
-  "<(B789) SP-LSG - Altitude: 39992 - Ground Speed: 451 - Heading: 451>",
-  "<(B788) SP-LRA - Altitude: 38975 - Ground Speed: 537 - Heading: 537>",
-  "<(B788) SP-LRB - Altitude: 38000 - Ground Speed: 463 - Heading: 463>",
-  "<(E195) SP-LNF - Altitude: 31675 - Ground Speed: 420 - Heading: 420>",
-  "<(B38M) SP-LVF - Altitude: 38000 - Ground Speed: 460 - Heading: 460>",
-  "<(E195) SP-LNB - Altitude: 22475 - Ground Speed: 366 - Heading: 366>",
-  "<(B789) SP-LSF - Altitude: 36000 - Ground Speed: 440 - Heading: 440>",
+  "<(B789) SP-LSG - Altitude: 39992 - Ground Speed: 451 - Heading: 87>",
+  "<(B788) SP-LRA - Altitude: 38975 - Ground Speed: 537 - Heading: 87>",
+  "<(B788) SP-LRB - Altitude: 38000 - Ground Speed: 463 - Heading: 87>",
+  "<(E195) SP-LNF - Altitude: 31675 - Ground Speed: 420 - Heading: 87>",
+  "<(B38M) SP-LVF - Altitude: 38000 - Ground Speed: 460 - Heading: 87>",
+  "<(E195) SP-LNB - Altitude: 22475 - Ground Speed: 366 - Heading: 87>",
+  "<(B789) SP-LSF - Altitude: 36000 - Ground Speed: 440 - Heading: 87>",
 # ...
 ]
 ```
@@ -259,18 +259,18 @@ bounds = FlightRadar.bounds(zone)
 FlightRadar.flights(bounds: bounds)
 ```
 
-**Sample response:**
+**Sample response** (each flight printed with `to_s`):
 
 ```ruby
 [
-  "<(B788) VT-ANP - Altitude: 41000 - Ground Speed: 494 - Heading: 494>",
-  "<(B738) VT-AXZ - Altitude: 37000 - Ground Speed: 436 - Heading: 436>",
-  "<(B772) PH-BQA - Altitude: 32000 - Ground Speed: 496 - Heading: 496>",
-  "<(A388) 9V-SKS - Altitude: 33996 - Ground Speed: 498 - Heading: 498>",
-  "<(B77L) A7-BFY - Altitude: 32000 - Ground Speed: 478 - Heading: 478>",
-  "<(B78X) 9V-SCA - Altitude: 38996 - Ground Speed: 514 - Heading: 514>",
-  "<(B77W) A6-ENU - Altitude: 34000 - Ground Speed: 504 - Heading: 504>",
-  "<(A359) OH-LWF - Altitude: 40004 - Ground Speed: 476 - Heading: 476>",
+  "<(B788) VT-ANP - Altitude: 41000 - Ground Speed: 494 - Heading: 87>",
+  "<(B738) VT-AXZ - Altitude: 37000 - Ground Speed: 436 - Heading: 87>",
+  "<(B772) PH-BQA - Altitude: 32000 - Ground Speed: 496 - Heading: 87>",
+  "<(A388) 9V-SKS - Altitude: 33996 - Ground Speed: 498 - Heading: 87>",
+  "<(B77L) A7-BFY - Altitude: 32000 - Ground Speed: 478 - Heading: 87>",
+  "<(B78X) 9V-SCA - Altitude: 38996 - Ground Speed: 514 - Heading: 87>",
+  "<(B77W) A6-ENU - Altitude: 34000 - Ground Speed: 504 - Heading: 87>",
+  "<(A359) OH-LWF - Altitude: 40004 - Ground Speed: 476 - Heading: 87>",
 # ...
 ]
 ```
@@ -371,35 +371,29 @@ FlightRadar.most_tracked
 }
 ```
 
-### Aircraft Information
+### Errors
 
-Search for aircraft by registration number.
-
-```ruby
-FlightRadar.aircraft("N12345")
-```
-
-**Sample response:**
-
-Returns search results similar to the `search` method, filtered for aircraft.
-
-### Airline Fleet
-
-Get fleet information for a specific airline.
+A method that asks Flightradar24 raises `FlightRadar::Error` when the service cannot be reached,
+refuses the request or does not answer with data. Requests time out after 15 seconds.
 
 ```ruby
-FlightRadar.airline_fleet("LOT")
+begin
+  FlightRadar.flights
+rescue FlightRadar::Error => e
+  warn e.message # => "Flightradar24 answered 403 (https://...)"
+end
 ```
 
-**Sample response:**
-
-Returns search results similar to the `search` method, showing airline and aircraft information.
+Flightradar24 changes its unofficial endpoints without notice; an endpoint that has gone answers with this error.
 
 ## Documentation
 
 Live documentation of the gem is available [at this GitHub page](https://kupolak.github.io/flight_radar/).
 
 ## Development
+
+`bundle exec rake` runs the specs and RuboCop. The specs answer for Flightradar24 themselves and need no
+network; `LIVE=1 bundle exec rspec` also runs the ones that ask the real service.
 
 To install this gem onto your local machine, run `bundle exec rake install`. To release a new version, update the version number in `version.rb`, and then run `bundle exec rake release`, which will create a git tag for the version, push git commits and the created tag, and push the `.gem` file to [rubygems.org](https://rubygems.org).
 
