@@ -42,6 +42,33 @@ RSpec.describe FlightRadar::Flight do
     expect([flight, low].min_by(&:altitude).id).to eq('low')
   end
 
+  it 'exports its values' do
+    expect(flight.to_h).to include(id: '42ecfade', altitude: 37_000, airline_iata: 'FR', on_ground: false,
+                                   latitude: 35.70)
+    expect(flight.to_geojson).to include(type: 'Feature', geometry: { type: 'Point', coordinates: [17.48, 35.70] })
+    expect(flight.to_geojson[:properties]).to include(registration: '9H-QAA')
+    expect(flight.to_geojson[:properties]).not_to include(:latitude)
+  end
+
+  it 'measures how far it is from a point' do
+    expect(flight.distance_to(35.70, 17.48)).to eq(0)
+    expect(described_class.new('1', ['A']).distance_to(0, 0)).to be_nil
+  end
+
+  it 'reads its details once and its trail oldest first' do
+    request = stub_request(:get, FlightRadar::Core::FLIGHT_DATA_URL).with(query: { flight: '42ecfade' }).to_return(
+      headers: { 'content-type' => 'application/json' },
+      body: JSON.generate(trail: [{ lat: 52.78, lng: 18.91, alt: 41_000, spd: 456, ts: 20, hd: 154 },
+                                  { lat: 60.20, lng: 11.07, alt: 0, spd: 0, ts: 10, hd: 286 }])
+    )
+
+    expect(flight.trail.map(&:time)).to eq([10, 20])
+    expect(flight.trail.last).to have_attributes(latitude: 52.78, longitude: 18.91, altitude: 41_000,
+                                                 ground_speed: 456, heading: 154)
+    expect(flight.details).to include('trail')
+    expect(request).to have_been_requested.once
+  end
+
   it 'describes itself' do
     expect(flight.to_s).to eq('<(B738) 9H-QAA - Altitude: 37000 - Ground Speed: 453 - Heading: 101>')
   end

@@ -9,6 +9,13 @@
 - `Request.new` takes the URL and the query parameters; the unused headers argument and the `HEADERS` constants are gone
 
 ### Added
+- `flights_near(latitude, longitude, radius:)`: the flights within a radius of a point, nearest first; `Flight#distance_to`
+- `flights(zone: "poland")` and `zone(name)`: zones and subzones by name
+- `Flight#to_h`, `Flight#to_geojson` and `FlightRadar.geojson(flights)`
+- `Flight#details` and `Flight#trail` (positions as `FlightRadar::TrailPoint`, oldest first)
+- `track(flight_id, every:)`: yields a flight's details until it is no longer live
+- `airlines` and `zones` are remembered for an hour; `clear_cache` forgets them
+- A request answered with 429 is repeated up to twice, after the pause the service asks for
 - `FlightRadar::Error`, raised when Flightradar24 cannot be reached, refuses a request or does not answer with JSON
 - A 15-second timeout on every request
 - `FlightRadar.config`, the default parameters of `flights`; `flights` passes any parameter on

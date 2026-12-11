@@ -14,6 +14,11 @@
     - [Flight Details](#flight-details)
     - [Flights by Airline](#flights-by-airline)
     - [Flights by Bounds](#flights-by-bounds)
+    - [Flights by Zone](#flights-by-zone)
+    - [Flights near a Point](#flights-near-a-point)
+    - [Trail](#trail)
+    - [Tracking a Flight](#tracking-a-flight)
+    - [GeoJSON](#geojson)
     - [Search](#search)
     - [Most Tracked Flights](#most-tracked-flights)
     - [Airline Logo](#airline-logo)
@@ -276,6 +281,55 @@ FlightRadar.flights(bounds: bounds)
 ```
 
 
+### Flights by zone
+
+Any zone or subzone of `FlightRadar.zones`, by name:
+
+```ruby
+FlightRadar.flights(zone: "poland")
+FlightRadar.zone("poland") # => {"tl_y"=>56.86, "tl_x"=>11.06, "br_y"=>48.22, "br_x"=>28.26}
+```
+
+### Flights near a point
+
+Flights within a radius (kilometres, 50 by default) of a point, nearest first:
+
+```ruby
+warsaw = [52.23, 21.01]
+FlightRadar.flights_near(*warsaw, radius: 80).each do |flight|
+  puts "#{flight.callsign}: #{flight.distance_to(*warsaw).round} km, #{flight.flight_level}"
+end
+```
+
+### Trail
+
+A flight reads its details and the positions recorded so far, oldest first, when asked:
+
+```ruby
+flight.details            # as FlightRadar.flight_details(flight.id); asked once
+flight.trail.last
+# => #<data FlightRadar::TrailPoint latitude=52.78, longitude=18.91, altitude=41000, ground_speed=456, heading=154, time=1796951232>
+```
+
+### Tracking a flight
+
+Yields the details now and then every `every` seconds, until the flight is no longer live or the block answers `:stop`:
+
+```ruby
+FlightRadar.track(flight.id, every: 30) do |details|
+  position = details["trail"].first
+  puts "#{position["lat"]}, #{position["lng"]} at #{position["alt"]} ft"
+end
+```
+
+### GeoJSON
+
+```ruby
+FlightRadar.geojson(FlightRadar.flights(zone: "poland")) # a FeatureCollection for Leaflet, Mapbox, ...
+flight.to_geojson                                        # one Feature
+flight.to_h                                              # every value by name
+```
+
 ### Airline logo
 
 ```ruby
@@ -383,6 +437,9 @@ rescue FlightRadar::Error => e
   warn e.message # => "Flightradar24 answered 403 (https://...)"
 end
 ```
+
+When Flightradar24 answers 429 (too many requests), the request is repeated up to twice, after the pause
+the service asks for. `airlines` and `zones` are remembered for an hour; `FlightRadar.clear_cache` forgets them.
 
 Flightradar24 changes its unofficial endpoints without notice; an endpoint that has gone answers with this error.
 

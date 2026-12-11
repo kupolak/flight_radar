@@ -3,6 +3,7 @@
 require_relative 'flight_radar/version'
 require_relative 'flight_radar/core'
 require_relative 'flight_radar/request'
+require_relative 'flight_radar/geo'
 require_relative 'flight_radar/flight'
 
 # Reads flight, airport and airline data from Flightradar24.
@@ -38,11 +39,21 @@ module FlightRadar
     FlightRadar.instance_variable_get(:@config)
   end
 
-  # Retrieves a list of airlines.
+  # How long, in seconds, {airlines} and {zones} are remembered; they seldom change.
+  CACHE_TTL = 3600
+
+  @cache = {}
+
+  # Forgets the remembered {airlines} and {zones}, so the next call asks Flightradar24 again.
+  def clear_cache
+    FlightRadar.instance_variable_get(:@cache).clear
+  end
+
+  # Retrieves a list of airlines. Remembered for {CACHE_TTL} seconds.
   #
   # @return [Array] An array containing information about airlines.
   def airlines
-    Request.new(Core::AIRLINES_DATA_URL).content['rows']
+    cached(:airlines) { Request.new(Core::AIRLINES_DATA_URL).content['rows'] }
   end
 
   # Retrieves airline logos based on IATA and ICAO codes.
@@ -98,20 +109,88 @@ module FlightRadar
 
   # Retrieves a list of flights based on specified parameters.
   #
-  # @param params [Hash] (optional) Parameters for filtering flights, such as +airline:+ (ICAO code)
-  #   and +bounds:+ (see {bounds}); any key of {config} can be overridden for one call.
+  # @param params [Hash] (optional) Parameters for filtering flights, such as +airline:+ (ICAO code),
+  #   +zone:+ (a name from {zones}, such as "europe" or "poland") and +bounds:+ (see {bounds});
+  #   any key of {config} can be overridden for one call.
+  # @raise [ArgumentError] when the zone is not one of {zones}.
   # @return [Array] An array containing Flight objects.
   def flights(params = {})
-    response = Request.new(Core::REAL_TIME_FLIGHT_TRACKER_DATA_URL, config.merge(params.compact)).content
+    params = params.compact
+    params[:bounds] = bounds(zone(params.delete(:zone))) if params[:zone]
+    response = Request.new(Core::REAL_TIME_FLIGHT_TRACKER_DATA_URL, config.merge(params)).content
 
     response.except('full_count', 'version', 'stats').map { |flight_id, info| Flight.new(flight_id, info) }
   end
 
-  # Retrieves information about flight tracking zones.
+  # Retrieves the flights within a distance of a point, nearest first.
+  #
+  # @param latitude [Numeric] Degrees north.
+  # @param longitude [Numeric] Degrees east.
+  # @param radius [Numeric] Kilometres along the ground.
+  # @param params [Hash] (optional) As for {flights}.
+  # @return [Array<Flight>]
+  def flights_near(latitude, longitude, radius: 50, **params)
+    flights(**params, bounds: Geo.box(latitude, longitude, radius))
+      .select { |flight| flight.distance_to(latitude, longitude)&.<=(radius) }
+      .sort_by { |flight| flight.distance_to(latitude, longitude) }
+  end
+
+  # Follows a flight: yields its details now and then again every +every+ seconds, until
+  # Flightradar24 no longer reports it live (it has landed) or the block answers +:stop+.
+  #
+  #   FlightRadar.track(flight.id, every: 30) { |details| p details['trail'].first }
+  #
+  # @param flight_id [String] The ID of the flight.
+  # @param every [Numeric] Seconds between two requests.
+  # @yieldparam details [Hash] As {flight_details} answers.
+  # @return [Hash] The last details read.
+  def track(flight_id, every: 10)
+    loop do
+      details = flight_details(flight_id)
+      return details if yield(details) == :stop || !details.dig('status', 'live')
+
+      sleep(every)
+    end
+  end
+
+  # Turns flights into a GeoJSON FeatureCollection, ready for a map; flights without a position are left out.
+  #
+  # @param flights [Array<Flight>]
+  # @return [Hash]
+  def geojson(flights)
+    { type: 'FeatureCollection', features: flights.filter_map(&:to_geojson) }
+  end
+
+  # Retrieves information about flight tracking zones. Remembered for {CACHE_TTL} seconds.
   #
   # @return [Hash] A hash containing information about flight tracking zones.
   def zones
-    Request.new(Core::ZONES_DATA_URL).content.except('version')
+    cached(:zones) { Request.new(Core::ZONES_DATA_URL).content.except('version') }
+  end
+
+  # Finds a zone or a subzone by name.
+  #
+  # @param name [String, Symbol] Such as "europe" or "poland".
+  # @return [Hash] The zone, for {bounds}.
+  # @raise [ArgumentError] when there is no such zone.
+  def zone(name, among = zones)
+    among.each do |key, value|
+      next unless value.is_a?(Hash)
+      return value if key == name.to_s
+
+      found = value['subzones'] && zone(name, value['subzones']) { nil }
+      return found if found
+    end
+    block_given? ? yield : raise(ArgumentError, "Flightradar24 has no zone called #{name.inspect}")
+  end
+
+  # Answers what the block read last, and runs it again once that is older than {CACHE_TTL}.
+  def cached(key)
+    cache = FlightRadar.instance_variable_get(:@cache)
+    value, read_at = cache[key]
+    return value if read_at && Time.now - read_at < CACHE_TTL
+
+    yield.tap { |fresh| cache[key] = [fresh, Time.now] }
   end
 
   # Searches for flights, airports, and airlines.
@@ -129,4 +208,6 @@ module FlightRadar
   def most_tracked
     Request.new(Core::MOST_TRACKED_URL).content
   end
+
+  private_class_method :cached
 end

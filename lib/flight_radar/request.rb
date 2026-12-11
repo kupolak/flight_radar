@@ -13,13 +13,17 @@ module FlightRadar
   class Request
     # Seconds to wait for a connection and for the answer.
     TIMEOUT = 15
+    # How often a request is repeated when Flightradar24 answers 429 (too many requests).
+    RETRIES = 2
+    # The longest wait before a repeat, in seconds, whatever the Retry-After header asks.
+    MAX_WAIT = 30
 
     # @param url [String] The URL without a query string.
     # @param params [Hash] The query parameters; they are URL-encoded here.
     # @raise [FlightRadar::Error] when the server cannot be reached.
     def initialize(url, params = {})
       @url = url
-      @response = HTTParty.get(url, query: params.empty? ? nil : params, timeout: TIMEOUT)
+      @response = get(params.empty? ? nil : params)
     rescue HTTParty::Error, SocketError, Timeout::Error, SystemCallError, OpenSSL::SSL::SSLError => e
       raise Error, "Flightradar24 could not be reached (#{@url}): #{e.message}"
     end
@@ -50,6 +54,19 @@ module FlightRadar
     # @return [Boolean] Whether the status is in the 200s.
     def success?
       (200..299).cover?(status_code)
+    end
+
+    private
+
+    # Asks, and asks again after a pause while the service says it is asked too often:
+    # for as long as its Retry-After header says, else 1 and then 2 seconds.
+    def get(query)
+      (0..RETRIES).each do |attempt|
+        response = HTTParty.get(@url, query:, timeout: TIMEOUT)
+        return response unless response.code == 429 && attempt < RETRIES
+
+        sleep(response.headers['retry-after'].to_i.clamp(attempt + 1, MAX_WAIT))
+      end
     end
   end
 end

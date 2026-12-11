@@ -14,6 +14,8 @@ RSpec.configure do |config|
     c.syntax = :expect
   end
 
+  config.before { FlightRadar.clear_cache }
+
   # The specs answer for Flightradar24 themselves. Those tagged :live ask the real service
   # and run only on request: LIVE=1 bundle exec rspec
   config.filter_run_excluding :live unless ENV['LIVE']

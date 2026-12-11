@@ -66,6 +66,146 @@ RSpec.describe FlightRadar do
     end
   end
 
+  describe 'zones by name' do
+    let(:poland) { { 'tl_y' => 56.86, 'tl_x' => 11.06, 'br_y' => 48.22, 'br_x' => 28.26 } }
+
+    before do
+      answer(core::ZONES_DATA_URL, { version: 4, europe: { tl_y: 72.57, tl_x: -16.96, br_y: 33.57, br_x: 53.05,
+                                                           subzones: { poland: } } })
+    end
+
+    it 'finds a zone and a subzone' do
+      expect(FlightRadar.zone('europe')).to include('tl_y' => 72.57)
+      expect(FlightRadar.zone(:poland)).to eq(poland)
+    end
+
+    it 'refuses a name Flightradar24 does not have' do
+      expect { FlightRadar.zone('atlantis') }.to raise_error(ArgumentError, /atlantis/)
+    end
+
+    it 'lists the flights of a zone' do
+      request = answer(core::REAL_TIME_FLIGHT_TRACKER_DATA_URL, {},
+                       query: hash_including('bounds' => '56.86,48.22,11.06,28.26'))
+
+      FlightRadar.flights(zone: 'poland')
+
+      expect(request).to have_been_requested
+      expect(a_request(:get, core::REAL_TIME_FLIGHT_TRACKER_DATA_URL).with(query: hash_including('zone')))
+        .not_to have_been_made
+    end
+  end
+
+  describe '.flights_near' do
+    # Warsaw; one aircraft 8 km away, one 30 km away, one in the corner of the box and one without a position.
+    let(:feed) do
+      { 'near' => ['A', 52.30, 21.00], 'far' => ['B', 52.50, 21.00], 'corner' => ['C', 52.67, 21.72],
+        'unknown' => ['D', nil, nil] }
+    end
+
+    it 'asks for the box around the point and answers what is within the radius, nearest first' do
+      request = answer(core::REAL_TIME_FLIGHT_TRACKER_DATA_URL, feed,
+                       query: hash_including('bounds' => '52.68,51.78,20.266,21.734', 'airline' => 'LOT'))
+
+      flights = FlightRadar.flights_near(52.23, 21.00, radius: 50, airline: 'LOT')
+
+      expect(request).to have_been_requested
+      expect(flights.map(&:id)).to eq(%w[near far])
+      expect(flights.first.distance_to(52.23, 21.00)).to be_within(0.1).of(7.8)
+    end
+  end
+
+  it 'measures the distance along the ground' do
+    expect(FlightRadar::Geo.distance(52.1657, 20.9671, 50.0777, 19.7848)).to be_within(1).of(246) # Warsaw - Krakow
+  end
+
+  it 'turns flights into GeoJSON, leaving out those without a position' do
+    flights = [FlightRadar::Flight.new('a', ['A', 52.3, 21.0, 90, 1000]), FlightRadar::Flight.new('b', ['B'])]
+
+    collection = FlightRadar.geojson(flights)
+
+    expect(collection[:type]).to eq('FeatureCollection')
+    expect(collection[:features].map do |feature|
+      feature[:geometry]
+    end).to eq([{ type: 'Point', coordinates: [21.0, 52.3] }])
+    expect(JSON.parse(JSON.generate(collection)).dig('features', 0, 'properties', 'altitude')).to eq(1000)
+  end
+
+  describe '.track' do
+    def details(live)
+      { status: { live: } }
+    end
+
+    before { allow(FlightRadar).to receive(:sleep) }
+
+    it 'yields the details until the flight is no longer live' do
+      answers = [true, true, false].map do |live|
+        { body: JSON.generate(details(live)), headers: { 'content-type' => 'application/json' } }
+      end
+      stub_request(:get, core::FLIGHT_DATA_URL).with(query: { flight: 'x' }).to_return(*answers)
+      seen = []
+
+      last = FlightRadar.track('x', every: 30) { |read| seen << read.dig('status', 'live') }
+
+      expect(seen).to eq([true, true, false])
+      expect(last).to eq('status' => { 'live' => false })
+      expect(FlightRadar).to have_received(:sleep).with(30).twice
+    end
+
+    it 'stops when the block says so' do
+      answer(core::FLIGHT_DATA_URL, details(true), query: { flight: 'x' })
+
+      FlightRadar.track('x') { :stop }
+
+      expect(FlightRadar).not_to have_received(:sleep)
+    end
+  end
+
+  describe 'remembering what seldom changes' do
+    it 'asks for the airlines and the zones once' do
+      airlines = answer(core::AIRLINES_DATA_URL, { rows: [] })
+      zones = answer(core::ZONES_DATA_URL, { version: 4 })
+
+      2.times { [FlightRadar.airlines, FlightRadar.zones] }
+
+      expect(airlines).to have_been_requested.once
+      expect(zones).to have_been_requested.once
+    end
+
+    it 'asks again after an hour or when told to forget' do
+      airlines = answer(core::AIRLINES_DATA_URL, { rows: [] })
+      FlightRadar.airlines
+      allow(Time).to receive(:now).and_return(Time.now + FlightRadar::CACHE_TTL + 1)
+      FlightRadar.airlines
+      FlightRadar.clear_cache
+      FlightRadar.airlines
+
+      expect(airlines).to have_been_requested.times(3)
+    end
+  end
+
+  describe 'when Flightradar24 says it is asked too often' do
+    let(:busy) { { status: 429, headers: { 'retry-after' => '7' } } }
+    let(:waits) { [] }
+
+    before { allow_any_instance_of(FlightRadar::Request).to receive(:sleep) { |_, seconds| waits << seconds } }
+
+    it 'waits as long as asked and tries again' do
+      stub_request(:get, core::MOST_TRACKED_URL).to_return(
+        busy, { status: 429 }, { body: '{"data":[]}', headers: { 'content-type' => 'application/json' } }
+      )
+
+      expect(FlightRadar.most_tracked).to eq('data' => [])
+      expect(waits).to eq([7, 2])
+    end
+
+    it 'gives up after two more tries' do
+      request = stub_request(:get, core::MOST_TRACKED_URL).to_return(busy)
+
+      expect { FlightRadar.most_tracked }.to raise_error(FlightRadar::Error, /answered 429/)
+      expect(request).to have_been_requested.times(3)
+    end
+  end
+
   it 'reads the details of a flight' do
     answer(core::FLIGHT_DATA_URL, { identification: { id: '42ecfade' } }, query: { flight: '42ecfade' })
 

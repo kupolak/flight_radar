@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 module FlightRadar
+  # One recorded position of a flight (see {Flight#trail}): degrees, feet, knots, Unix time.
+  TrailPoint = Data.define(:latitude, :longitude, :altitude, :ground_speed, :heading, :time)
+
   # One aircraft from the live feed (see {FlightRadar.flights}).
   #
   # Numbers are numbers and what Flightradar24 does not know is +nil+, so flights can be
@@ -61,6 +64,43 @@ module FlightRadar
       return unless altitude
 
       altitude > 10_000 ? format('FL%03d', altitude / 100) : "#{altitude} ft"
+    end
+
+    # @param latitude [Numeric] Degrees north.
+    # @param longitude [Numeric] Degrees east.
+    # @return [Float, nil] Kilometres along the ground from the aircraft to the point.
+    def distance_to(latitude, longitude)
+      Geo.distance(self.latitude, self.longitude, latitude, longitude) if self.latitude && self.longitude
+    end
+
+    # Asks Flightradar24 for everything it knows about the flight, once; see {FlightRadar.flight_details}.
+    #
+    # @return [Hash]
+    def details
+      @details ||= FlightRadar.flight_details(id)
+    end
+
+    # @return [Array<TrailPoint>] The positions recorded so far, oldest first.
+    def trail
+      details.fetch('trail', []).reverse.map do |point|
+        TrailPoint.new(latitude: point['lat'], longitude: point['lng'], altitude: point['alt'],
+                       ground_speed: point['spd'], heading: point['hd'], time: point['ts'])
+      end
+    end
+
+    # @return [Hash] Every value from the feed, by name.
+    def to_h
+      (%i[id] + TEXT.keys + NUMBERS.keys).to_h { |name| [name, public_send(name)] }
+                                         .merge(airline_iata:, on_ground: on_ground?)
+    end
+
+    # @return [Hash, nil] A GeoJSON Feature: the position as a Point, {to_h} as its properties.
+    #   Nil when the position is not known.
+    def to_geojson
+      return unless latitude && longitude
+
+      { type: 'Feature', geometry: { type: 'Point', coordinates: [longitude, latitude] },
+        properties: to_h.except(:latitude, :longitude) }
     end
 
     # @return [String]
