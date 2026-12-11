@@ -5,6 +5,7 @@
 
 # Table of Contents
 - [Installation](#installation)
+- [Command Line](#command-line)
 - [Usage](#usage)
     - [Airlines](#airlines)
     - [Airport](#airport)
@@ -46,6 +47,23 @@ And then execute:
 Or install it yourself as:
 
     $ gem install flight_radar
+
+## Command line
+
+The gem installs a `flight_radar` command:
+
+    $ flight_radar near 52.23 21.01 --radius 80
+    CALLSIGN  FLIGHT  REG     TYPE  ROUTE    ALTITUDE  SPEED   HDG   DISTANCE
+    LOT3KM    LO335   SP-LIN  E175  WAW-FRA  3200 ft   190 kt  293°  7 km
+    RYR8CD    FR1902  9H-QAA  B738  KRK-GDN  FL370     453 kt  352°  41 km
+
+    $ flight_radar near 52.23 21.01 --airborne
+    $ flight_radar flights --zone poland --airline LOT
+    $ flight_radar flights --zone europe --geojson > flights.geojson
+    $ flight_radar search LOT
+    $ flight_radar details 42ecfade
+
+`--json` prints the flights as JSON and `--geojson` as a GeoJSON FeatureCollection; `flight_radar --help` lists every option.
 
 ## Usage
 

@@ -9,6 +9,7 @@
 - `Request.new` takes the URL and the query parameters; the unused headers argument and the `HEADERS` constants are gone
 
 ### Added
+- A `flight_radar` command: `near LATITUDE LONGITUDE`, `flights`, `search QUERY` and `details FLIGHT_ID`, with `--radius`, `--zone`, `--airline`, `--limit`, `--airborne`, `--json` and `--geojson`
 - `flights_near(latitude, longitude, radius:)`: the flights within a radius of a point, nearest first; `Flight#distance_to`
 - `flights(zone: "poland")` and `zone(name)`: zones and subzones by name
 - `Flight#to_h`, `Flight#to_geojson` and `FlightRadar.geojson(flights)`
