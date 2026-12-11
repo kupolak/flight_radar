@@ -284,6 +284,10 @@ RSpec.describe FlightRadar do
       expect(FlightRadar.most_tracked['data']).not_to be_empty
     end
 
+    it 'searches' do
+      expect(FlightRadar.search('LOT', 5)['results']).not_to be_empty
+    end
+
     it 'finds the logo of an airline' do
       expect(FlightRadar.airline_logo('TK', 'THY').first).to match(%r{^https://})
     end

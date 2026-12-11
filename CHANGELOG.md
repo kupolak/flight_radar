@@ -24,11 +24,11 @@
 
 ### Fixed
 - `flights(bounds:)` encoded the commas twice, so the bounds were not applied
-- `search` did not URL-encode the query
+- `search` did not URL-encode the query, and a stray `?` after its parameters made Flightradar24 refuse every search (400)
 - `flight_details` bypassed `Request`
 
 ### Known
-- Flightradar24 no longer serves the address `airports` reads (404), and refuses the parameters of `search` (400); both raise `FlightRadar::Error` until new addresses are found
+- Flightradar24 no longer serves the address `airports` reads (404), so it raises `FlightRadar::Error`
 
 ## [0.3.0] - 2025-11-25
 
