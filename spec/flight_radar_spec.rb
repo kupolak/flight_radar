@@ -18,10 +18,46 @@ RSpec.describe FlightRadar do
     expect(FlightRadar.airlines).to eq([{ 'Name' => 'LOT', 'Code' => 'LO', 'ICAO' => 'LOT' }])
   end
 
-  it 'lists airports' do
-    answer(core::AIRPORTS_DATA_URL, { rows: [{ name: 'Warsaw Chopin', iata: 'WAW' }] })
+  describe '.airports' do
+    let(:csv) do
+      <<~CSV
+        "type","name","latitude_deg","longitude_deg","elevation_ft","iso_country","municipality","icao_code","iata_code"
+        "large_airport","Warsaw Chopin Airport",52.165699,20.9671,362,"PL","Warsaw","EPWA","WAW"
+        "heliport","Total RF Heliport",40.07,-74.93,11,"US","Bensalem",,
+        "closed","Berlin Tegel",52.56,13.29,122,"DE","Berlin","EDDT","TXL"
+        "small_airport","Łąka, ""Airstrip""",1.5,-2.5,,"PL",,,"XXA"
+      CSV
+    end
 
-    expect(FlightRadar.airports).to eq([{ 'name' => 'Warsaw Chopin', 'iata' => 'WAW' }])
+    def serve(body)
+      stub_request(:get, FlightRadar::Airports::URL).to_return(body:, headers: { 'content-type' => 'text/csv' })
+    end
+
+    it 'lists the open airports that have an IATA code, once' do
+      request = serve(csv)
+
+      airports = 2.times.map { FlightRadar.airports }.last
+
+      expect(airports).to eq(
+        [{ 'name' => 'Warsaw Chopin Airport', 'iata' => 'WAW', 'icao' => 'EPWA', 'lat' => 52.165699,
+           'lon' => 20.9671, 'alt' => 362, 'country' => 'PL', 'city' => 'Warsaw' },
+         { 'name' => 'Łąka, "Airstrip"', 'iata' => 'XXA', 'icao' => nil, 'lat' => 1.5,
+           'lon' => -2.5, 'alt' => nil, 'country' => 'PL', 'city' => nil }]
+      )
+      expect(request).to have_been_requested.once
+    end
+
+    it 'says so when the list is something else' do
+      serve('<html>Not found</html>')
+
+      expect { FlightRadar.airports }.to raise_error(FlightRadar::Error, /OurAirports/)
+    end
+
+    it 'says so when the list cannot be had' do
+      stub_request(:get, FlightRadar::Airports::URL).to_return(status: 404)
+
+      expect { FlightRadar.airports }.to raise_error(FlightRadar::Error, /answered 404/)
+    end
   end
 
   it 'reads the traffic statistics of an airport' do
@@ -282,6 +318,13 @@ RSpec.describe FlightRadar do
 
     it 'reads the most tracked flights' do
       expect(FlightRadar.most_tracked['data']).not_to be_empty
+    end
+
+    it 'lists airports' do
+      airports = FlightRadar.airports
+
+      expect(airports.count).to be > 4000
+      expect(airports.find { |airport| airport['iata'] == 'WAW' }).to include('icao' => 'EPWA', 'country' => 'PL')
     end
 
     it 'searches' do

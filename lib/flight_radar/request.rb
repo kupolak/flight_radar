@@ -3,10 +3,10 @@
 require 'httparty'
 
 module FlightRadar
-  # Raised when Flightradar24 cannot be reached or does not answer with the data asked for.
+  # Raised when a server cannot be reached or does not answer with the data asked for.
   class Error < StandardError; end
 
-  # One GET request to Flightradar24.
+  # One GET request, to Flightradar24 unless the address says otherwise.
   #
   # No browser headers are sent: Flightradar24 turns requests that imitate a browser away
   # and answers plain ones.
@@ -39,6 +39,14 @@ module FlightRadar
       raise Error, "Flightradar24 did not answer with JSON (#{@url})"
     rescue JSON::ParserError
       raise Error, "Flightradar24 did not answer with JSON (#{@url})"
+    end
+
+    # @return [String] The answer as it came.
+    # @raise [FlightRadar::Error] when the answer is an error.
+    def body
+      raise Error, "The server answered #{status_code} (#{@url})" unless success?
+
+      @response.body
     end
 
     # @return [String] The content type of the answer.

@@ -103,7 +103,7 @@ FlightRadar.airport("LAX")
 
 ### Airports
 
-Get a list of all airports.
+The world's open airports that have an IATA code (about 9,000).
 
 ```ruby
 FlightRadar.airports
@@ -113,11 +113,15 @@ FlightRadar.airports
 
 ```ruby
 [
-  {"name" => "Hartsfield-Jackson Atlanta Intl", "iata" => "ATL", "icao" => "KATL", "lat" => 33.6367, "lon" => -84.4281},
-  {"name" => "Los Angeles Intl", "iata" => "LAX", "icao" => "KLAX", "lat" => 33.9425, "lon" => -118.408},
+  {"name" => "Warsaw Chopin Airport", "iata" => "WAW", "icao" => "EPWA", "lat" => 52.165699, "lon" => 20.9671,
+   "alt" => 362, "country" => "PL", "city" => "Warsaw"},
   # ...
 ]
 ```
+
+Flightradar24 no longer publishes a list of airports, so this one comes from
+[OurAirports](https://ourairports.com/data/) (public domain). It is about 12 MB, downloaded on the first
+call and remembered for an hour, like `airlines` and `zones`.
 
 ### Zones
 

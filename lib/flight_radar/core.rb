@@ -15,7 +15,6 @@ module FlightRadar
     FLIGHT_DATA_URL = "#{DATA_LIVE_BASE_URL}/clickhandler/".freeze
 
     AIRPORT_DATA_URL = "#{DATA_LIVE_BASE_URL}/airports/traffic-stats/".freeze
-    AIRPORTS_DATA_URL = "#{FLIGHT_RADAR_BASE_URL}/_json/airports.php".freeze
     AIRLINES_DATA_URL = "#{FLIGHT_RADAR_BASE_URL}/_json/airlines.php".freeze
     ZONES_DATA_URL = "#{FLIGHT_RADAR_BASE_URL}/js/zones.js.php".freeze
 

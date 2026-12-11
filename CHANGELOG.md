@@ -27,8 +27,7 @@
 - `search` did not URL-encode the query, and a stray `?` after its parameters made Flightradar24 refuse every search (400)
 - `flight_details` bypassed `Request`
 
-### Known
-- Flightradar24 no longer serves the address `airports` reads (404), so it raises `FlightRadar::Error`
+- `airports` works again: Flightradar24 no longer publishes its list (404), so the airports now come from [OurAirports](https://ourairports.com/data/) (public domain). Each has `name`, `iata`, `icao`, `lat`, `lon`, `alt`, `country` (ISO code) and `city`; the list holds the open airports with an IATA code and is remembered for an hour
 
 ## [0.3.0] - 2025-11-25
 

@@ -4,6 +4,7 @@ require_relative 'flight_radar/version'
 require_relative 'flight_radar/core'
 require_relative 'flight_radar/request'
 require_relative 'flight_radar/geo'
+require_relative 'flight_radar/airports'
 require_relative 'flight_radar/flight'
 
 # Reads flight, airport and airline data from Flightradar24.
@@ -76,11 +77,13 @@ module FlightRadar
     Request.new(Core::AIRPORT_DATA_URL, airport: code).content
   end
 
-  # Retrieves a list of airports.
+  # Lists the world's airports that have an IATA code: name, codes, position (+lat+, +lon+ in degrees,
+  # +alt+ in feet), country (ISO code) and city. The list comes from OurAirports, since Flightradar24
+  # no longer publishes one; it is about 12 MB, read once and remembered for {CACHE_TTL} seconds.
   #
-  # @return [Array] An array containing information about airports.
+  # @return [Array<Hash>]
   def airports
-    Request.new(Core::AIRPORTS_DATA_URL).content['rows']
+    cached(:airports) { Airports.parse(Request.new(Airports::URL).body) }
   end
 
   # Converts zone information into bounds string.
