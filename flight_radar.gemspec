@@ -32,7 +32,7 @@ Gem::Specification.new do |spec|
   spec.require_paths = ['lib']
 
   spec.add_dependency 'csv', '~> 3.0'
-  spec.add_dependency 'httparty', '>= 0.21', '< 0.25'
+  spec.add_dependency 'httparty', '>= 0.21', '< 0.26'
 
   spec.metadata['rubygems_mfa_required'] = 'true'
 end
